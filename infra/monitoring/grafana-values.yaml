@@ -1,0 +1,38 @@
+# Grafana (chart 10.5.15, Grafana 12.3.1). https://github.com/grafana/helm-charts/tree/main/charts/grafana
+#   kubectl -n monitoring create secret generic grafana-admin --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 18)"
+#   kubectl -n monitoring create configmap ticket-api-dashboard --from-file=infra/monitoring/dashboards/ticket-api.json
+#   helm upgrade --install grafana oci://ghcr.io/grafana/helm-charts/grafana --version 10.5.15 -n monitoring -f infra/monitoring/grafana-values.yaml
+persistence:
+  enabled: false                 # the datasource and dashboard are provisioned from files, so there is nothing to lose
+testFramework:
+  enabled: false                 # skips an extra test image (bats)
+resources:
+  # CPU limit 1 core, not 300m: at 300m the dashboard (17 queries, auto-refresh every 10 s) was throttled to the limit and a trivial
+  # query took 15 s; at 2 cores the same query took 0.02 s. Memory stays small (about 115 MiB used).
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 256Mi}
+admin:
+  existingSecret: grafana-admin  # created by the command above; the password is never in git
+  userKey: admin-user
+  passwordKey: admin-password
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-server.monitoring.svc.cluster.local
+        isDefault: true
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: default
+        folder: Ticket triage
+        type: file
+        disableDeletion: true
+        options: {path: /var/lib/grafana/dashboards/default}
+dashboardsConfigMaps:
+  default: ticket-api-dashboard

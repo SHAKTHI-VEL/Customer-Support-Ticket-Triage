@@ -1,0 +1,18 @@
+{
+  "data_dir": "data/processed",
+  "manifest": {
+    "train": {
+      "rows": 9002,
+      "sha256": "9ccfa35b243d224d7f33487973da2c3cee6969641f8de70244a8735e0718c759"
+    },
+    "val": {
+      "rows": 1001,
+      "sha256": "2cdb459dba5d6e58275587bb6deb0d23d22ff857ee7564a0a58efbb543188fba"
+    },
+    "test": {
+      "rows": 3080,
+      "sha256": "9e0e3c771386d936b350260780ae2b1990607f1ce482bf813bd402aa19975fbc"
+    }
+  },
+  "mlflow_run_id": "dae77bde434148d2be8b13fa6c9e4b8b"
+}

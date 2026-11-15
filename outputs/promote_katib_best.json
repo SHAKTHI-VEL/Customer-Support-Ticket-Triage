@@ -1,0 +1,13 @@
+{
+  "promoted": false,
+  "candidate_version": "7",
+  "champion_version": "3",
+  "gates": {
+    "beats_baseline": true,
+    "beats_champion": false,
+    "quantization_ok": true,
+    "latency_ok": true,
+    "serving_contract_ok": true
+  },
+  "serving_contract": "ok"
+}

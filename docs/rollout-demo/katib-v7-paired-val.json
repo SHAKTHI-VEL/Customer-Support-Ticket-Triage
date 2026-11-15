@@ -1,0 +1,22 @@
+{
+  "data": "data/processed/val.parquet",
+  "messages": 1001,
+  "stable_version": "3",
+  "candidate_version": "7",
+  "stable_macro_f1": 0.9074067890570061,
+  "candidate_macro_f1": 0.9162237496370372,
+  "f1_difference": 0.008816960580031119,
+  "f1_difference_ci95": [
+    -0.004118030360224225,
+    0.025411991581139524
+  ],
+  "both_right": 892,
+  "only_stable_right": 18,
+  "only_candidate_right": 23,
+  "neither_right": 68,
+  "mcnemar_p": 0.5327092552361137,
+  "latency_p95_ms": {
+    "stable": 29.528184000810143,
+    "candidate": 29.420559003483504
+  }
+}

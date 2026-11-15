@@ -1,0 +1,35 @@
+### promote with no canary
+ERROR: no canary to promote. Run start_canary.sh first.
+exit=1
+
+### start canary on v3 (== champion)
+==> deploying canary ticket-classifier-canary with MODEL_URI=models:/ticket-classifier/3, image ticket-triage-api:0.2.0
+==> waiting for the canary to become Ready (model download + load)
+==> route weights: stable=90 canary=10
+==> canary is serving model v3; stable is serving v3
+
+### promote: canary is already champion
+ERROR: canary v3 is already @champion; nothing to promote.
+exit=1
+
+### start_canary while one exists
+ERROR: a canary already exists. Run scripts/rollout/rollback.sh (or promote_canary.sh) first.
+exit=1
+
+### bad percent
+ERROR: percent must be an integer from 1 to 50
+exit=1
+
+### cleanup
+==> route weights: stable=100 canary=0
+==> canary removed
+==> stable v3 receives 100% of traffic; aliases unchanged
+
+### start_canary with a version that does not exist (99): must not shift traffic
+==> deploying canary ticket-classifier-canary with MODEL_URI=models:/ticket-classifier/99, image ticket-triage-api:0.2.0
+==> waiting for the canary to become Ready (model download + load)
+error: timed out waiting for the condition on inferenceservices/ticket-classifier-canary
+ERROR: canary did not become Ready; removed it. Traffic is unchanged (100% stable).
+exit=1
+ticket-classifier-predictor weight=100
+ticket-classifier True

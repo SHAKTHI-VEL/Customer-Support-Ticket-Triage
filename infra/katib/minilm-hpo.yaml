@@ -1,0 +1,124 @@
+# Katib Experiment: tune MiniLM fine-tuning (src/steps/train_minilm.py) by validation macro-F1.
+# Docs: https://www.kubeflow.org/docs/components/katib/ (v0.19.0, v1beta1 API)
+# Run it with scripts/katib/run_experiment.sh (lets you override the budget) or `kubectl apply -f` this file.
+apiVersion: kubeflow.org/v1beta1
+kind: Experiment
+metadata:
+  name: minilm-hpo
+  namespace: kubeflow
+spec:
+  # ---- BUDGET (laptop-friendly; scripts/katib/run_experiment.sh can override these) ----
+  maxTrialCount: 8            # total trials
+  parallelTrialCount: 1       # trials at the same time; keep 1 on a laptop (each trial wants 4 CPUs)
+  maxFailedTrialCount: 2      # stop the experiment if this many trials fail
+  # The rows per trial and the thread count are in the trial template below (--max-train-samples, --threads).
+  # --------------------------------------------------------------------------------------
+
+  resumePolicy: Never         # remove the suggestion pod when the experiment finishes (frees memory)
+
+  objective:
+    type: maximize
+    objectiveMetricName: val_macro_f1       # no `goal`: always spend the whole budget
+
+  # `random`: with only 8 trials, Bayesian optimization (skopt) is still in its random warm-up phase
+  # (it starts with about 10 random points), so it would behave the same. Random is also a strong baseline in low budgets.
+  algorithm:
+    algorithmName: random
+
+  parameters:
+    - name: learning_rate
+      parameterType: double
+      feasibleSpace:
+        min: "0.00003"
+        max: "0.0002"
+        distribution: logUniform            # sample on a log scale: 3e-5 and 1e-4 are equally "far" apart as 1e-4 and 3e-4
+    - name: epochs
+      parameterType: int
+      feasibleSpace:
+        min: "3"
+        max: "8"
+    - name: batch_size
+      parameterType: categorical
+      feasibleSpace:
+        list: ["16", "32"]
+
+  # Read metrics from the container's standard output. train_minilm.py prints exactly one line `val_macro_f1=0.912345`.
+  # The pattern is anchored so it cannot match `eval_macro_f1: ...` from the Hugging Face logs or the log line
+  # containing `test_macro_f1`. (Katib's default pattern would also capture names like `train`, `val`, `labels`.)
+  metricsCollectorSpec:
+    collector:
+      kind: StdOut
+    source:
+      filter:
+        metricsFormat:
+          - '^(val_macro_f1)=([0-9]*\.?[0-9]+)$'
+
+  trialTemplate:
+    primaryContainerName: training-container
+    successCondition: status.conditions.#(type=="Complete")#|#(status=="True")#
+    failureCondition: status.conditions.#(type=="Failed")#|#(status=="True")#
+    retain: false
+    trialParameters:
+      - name: learningRate
+        description: Peak learning rate
+        reference: learning_rate
+      - name: epochs
+        description: Number of training epochs
+        reference: epochs
+      - name: batchSize
+        description: Per-device train batch size
+        reference: batch_size
+      - name: trialName                      # meta parameters must be declared like this to be substituted
+        description: Name of this Trial, used as the MLflow run name
+        reference: ${trialSpec.Name}
+    trialSpec:
+      apiVersion: batch/v1
+      kind: Job
+      spec:
+        backoffLimit: 0
+        template:
+          spec:
+            restartPolicy: Never
+            securityContext:
+              seccompProfile: {type: RuntimeDefault}
+              # No pod-level runAsNonRoot: Katib's injected metrics sidecar image runs as root and would be rejected.
+            containers:
+              - name: training-container
+                image: ticket-triage-train:0.1.2     # training image, contains data/processed
+                imagePullPolicy: IfNotPresent
+                command: ["python", "/app/src/steps/train_minilm.py"]
+                args:
+                  - "--tuning"                       # validation only, no test set / latency / model upload
+                  - "--lr"
+                  - "${trialParameters.learningRate}"
+                  - "--epochs"
+                  - "${trialParameters.epochs}"
+                  - "--batch-size"
+                  - "${trialParameters.batchSize}"
+                  - "--max-train-samples"
+                  - "2000"                           # rows per trial (full training set: 9002)
+                  - "--threads"
+                  - "4"                              # match the CPU limit below
+                  - "--data-dir"
+                  - "/app/data/processed"
+                  - "--work-dir"
+                  - "/tmp/checkpoints"
+                  - "--output"
+                  - "/tmp/result.json"
+                  - "--experiment"
+                  - "banking77-katib"
+                  - "--run-name"
+                  - "${trialParameters.trialName}"   # MLflow run name = the Katib trial name
+                env:
+                  - name: MLFLOW_TRACKING_URI
+                    value: http://mlflow-mlflow.mlflow.svc.cluster.local:5000
+                  - name: HF_HOME
+                    value: /tmp/hf-cache
+                resources:                           # same as the minilm step in pipelines/training_pipeline.py
+                  requests: {cpu: "2", memory: 3G}
+                  limits: {cpu: "4", memory: 8G}
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 1000                    # the image's `USER app` is a name; Kubernetes needs the number to verify it
+                  allowPrivilegeEscalation: false
+                  capabilities: {drop: [ALL]}

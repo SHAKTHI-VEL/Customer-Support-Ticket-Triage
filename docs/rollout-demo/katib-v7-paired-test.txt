@@ -1,0 +1,10 @@
+3080 messages from data/processed/test.parquet, each sent to both versions
+
+             version  accuracy  macro-F1   p50 ms   p95 ms
+stable            v3    0.9185    0.9185     18.5     25.2
+candidate         v7    0.9182    0.9181     18.3     24.6
+
+who was right:  both 2774 | only stable 55 | only candidate 54 | neither 197
+macro-F1 difference (candidate - stable): -0.0004   95% bootstrap interval [-0.0066, +0.0067]
+McNemar exact test on the 109 disagreements: p = 1.000
+=> no evidence of a real difference (p >= 0.05)

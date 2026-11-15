@@ -1,0 +1,10 @@
+{
+  "model_type": "minilm_finetune",
+  "run_id": "a5cf9a2123fe4729834818785ddd8c11",
+  "model_uri": "models:/m-4a2f72b06d5545a1b6d38be9f4d18b73",
+  "val_macro_f1": 0.9125007216867683,
+  "test_macro_f1": 0.9176332943117471,
+  "latency_p95_ms": 16.181147099450754,
+  "model_size_mb": 91.706857,
+  "max_length": 64
+}

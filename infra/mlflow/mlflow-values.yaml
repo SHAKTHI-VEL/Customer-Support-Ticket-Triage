@@ -1,0 +1,79 @@
+# Values for the official MLflow Helm chart
+# helm upgrade --install mlflow oci://ghcr.io/mlflow/charts/mlflow --version 3.18.0 -n mlflow -f mlflow-values.yaml
+
+# Server options
+server:
+  value_options:
+    host: "0.0.0.0"
+    port: 5000
+    workers: 1                      # one worker keeps memory low on a laptop
+    # MLflow 3.x rejects Host headers that are not localhost/private IPs (DNS-rebinding protection).
+    # Setting this REPLACES the default, so keep localhost for `kubectl port-forward` and add the in-cluster names.
+    allowed-hosts: "localhost,localhost:*,127.0.0.1,127.0.0.1:*,mlflow-mlflow,mlflow-mlflow:*,mlflow-mlflow.mlflow,mlflow-mlflow.mlflow:*,mlflow-mlflow.mlflow.svc,mlflow-mlflow.mlflow.svc:*,mlflow-mlflow.mlflow.svc.cluster.local,mlflow-mlflow.mlflow.svc.cluster.local:*"
+
+# Backend store (PostgreSQL) and artifact store (SeaweedFS S3)
+mlflow:
+  backendStoreUriFrom:
+    secretKeyRef:
+      name: mlflow-db-secret
+      key: uri
+  artifactsDestination: "s3://mlflow/artifacts"
+
+# S3 settings for SeaweedFS
+env:
+  - name: MLFLOW_S3_ENDPOINT_URL
+    value: "http://seaweedfs-all-in-one:8333"
+  - name: AWS_DEFAULT_REGION
+    value: "us-east-1"
+  - name: AWS_ACCESS_KEY_ID
+    valueFrom:
+      secretKeyRef:
+        name: s3-credentials
+        key: access-key-id
+  - name: AWS_SECRET_ACCESS_KEY
+    valueFrom:
+      secretKeyRef:
+        name: s3-credentials
+        key: secret-access-key
+
+# Service (default ClusterIP, accessed with kubectl port-forward)
+service:
+  type: ClusterIP
+
+# No local storage, since artifacts go to SeaweedFS
+storage:
+  enabled: false
+
+# Resources: enough headroom for startup
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: 2000m
+    memory: 4Gi
+
+# Health probes: longer timeouts so a busy server isn't restarted
+probes:
+  startup:
+    enabled: true
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 10
+    failureThreshold: 30            # allows up to ~5 minutes to start
+  liveness:
+    enabled: true
+    initialDelaySeconds: 30
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    enabled: true
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# Prometheus metrics (turn on later when you add monitoring)
+metrics:
+  enabled: false

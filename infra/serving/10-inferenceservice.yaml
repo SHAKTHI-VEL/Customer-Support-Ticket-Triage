@@ -1,0 +1,64 @@
+# KServe InferenceService with a custom predictor container (our FastAPI app).
+# Standard mode = plain Deployment + Service (what older KServe versions called "RawDeployment"): no Knative, no Istio.
+# https://kserve.github.io/website/docs/admin-guide/kubernetes-deployment
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: ticket-classifier
+  namespace: serving
+  annotations:
+    serving.kserve.io/deploymentMode: Standard
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 1                      # single node laptop; scale by raising both
+    containers:
+      - name: kserve-container          # KServe expects this container name
+        image: ticket-triage-api:0.3.0  # loaded into kind with `kind load image-archive` (never :latest)
+        imagePullPolicy: IfNotPresent
+        ports:
+          - containerPort: 8080
+            protocol: TCP
+        env:
+          - name: MLFLOW_TRACKING_URI
+            value: http://mlflow-mlflow.mlflow.svc.cluster.local:5000
+          - name: MODEL_URI
+            value: models:/ticket-classifier@champion
+          - name: CONFIDENCE_THRESHOLD
+            value: "0.5"
+          - name: LOG_LEVEL
+            value: INFO
+        resources:
+          requests:
+            cpu: 250m
+            memory: 384Mi
+          limits:
+            cpu: "1"
+            memory: 768Mi
+        startupProbe:                    # model download + load can take a while; don't kill the pod meanwhile
+          httpGet: {path: /health, port: 8080}
+          periodSeconds: 5
+          failureThreshold: 36           # up to 3 minutes
+        livenessProbe:                   # is the process alive? (independent of MLflow/model state)
+          httpGet: {path: /health, port: 8080}
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:                  # only receive traffic once the model is loaded
+          httpGet: {path: /ready, port: 8080}
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+          - name: tmp                    # MLflow downloads the model here
+            mountPath: /tmp
+    volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi

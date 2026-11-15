@@ -1,0 +1,12 @@
+{
+  "model_type": "minilm_onnx_int8",
+  "run_id": "11b5dabe905d445e86a78c4722f49e5c",
+  "model_uri": "models:/m-a088fc25f1114552bd110cb6f73d5621",
+  "source_model_uri": "models:/m-9be5add6c7ef4968bd6ced632e1f8803",
+  "val_macro_f1": 0.9162237496370372,
+  "test_macro_f1": 0.9181140298881301,
+  "latency_p95_ms": 21.07511060166871,
+  "model_size_mb": 22.919267,
+  "f1_drop_vs_pytorch": 0.0009544118333486562,
+  "speedup_vs_pytorch": 1.9691228948561508
+}

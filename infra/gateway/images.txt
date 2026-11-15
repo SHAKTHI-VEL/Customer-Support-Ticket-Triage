@@ -1,0 +1,5 @@
+# Pre-pull one at a time: docker exec kind-control-plane crictl pull <image>
+# Envoy Gateway v1.10.0 supports the Envoy 1.40 minor (https://gateway.envoyproxy.io/news/releases/matrix/);
+# the proxy tag is pinned in infra/gateway/gateway.yaml (EnvoyProxy) instead of relying on the controller default.
+envoyproxy/gateway:v1.10.0
+envoyproxy/envoy:distroless-v1.40.2

@@ -1,0 +1,1 @@
+[{"run_name": "docker-test", "analyzer": "word", "ngram_range": [1, 2], "min_df": 1, "sublinear_tf": true, "C": 10.0}]

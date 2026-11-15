@@ -1,0 +1,15 @@
+### before rollback
+champion=v3 previous-champion=v2 challenger=v6 
+
+### scripts/rollout/rollback.sh
+==> route weights: stable=100 canary=0
+==> canary removed
+==> stable v3 receives 100% of traffic; aliases unchanged
+
+### after rollback
+champion=v3 previous-champion=v2 challenger=v6 
+ticket-classifier-predictor weight=100
+ticket-classifier   False
+
+### 200 requests after rollback (model_version counts)
+    200 3

@@ -1,0 +1,8 @@
+{
+  "model_type": "tfidf_logreg",
+  "run_id": "f8e693f2e2b94a8f97561031c1363513",
+  "model_uri": "models:/m-da7a39a6c22b4c15956f6867d64f47e9",
+  "val_macro_f1": 0.8818386485385943,
+  "test_macro_f1": 0.9065935116351082,
+  "latency_p95_ms": 4.022067399819207
+}

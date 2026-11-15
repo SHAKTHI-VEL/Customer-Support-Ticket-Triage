@@ -1,0 +1,14 @@
+.git
+.venv
+.venv-kfp
+notebooks/
+data/
+!data/processed/
+models/
+outputs/
+mlruns/
+reports/
+**/__pycache__
+**/*.pyc
+**/.ipynb_checkpoints
+*.tar

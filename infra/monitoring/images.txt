@@ -1,0 +1,6 @@
+# Pre-pull one at a time: docker exec kind-control-plane crictl pull <image>
+# Versions come from `helm template` of the pinned charts (prometheus 29.47.2, grafana 10.5.15).
+quay.io/prometheus/prometheus:v3.16.0
+quay.io/prometheus/alertmanager:v0.35.0
+quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2
+docker.io/grafana/grafana:12.3.1

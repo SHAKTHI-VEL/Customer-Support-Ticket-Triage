@@ -1,0 +1,15 @@
+
+docker.io/alpine:3.23
+gcr.io/tfx-oss-public/ml_metadata_store_server:1.14.0
+ghcr.io/chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8
+ghcr.io/kubeflow/kfp-api-server:2.18.0
+ghcr.io/kubeflow/kfp-cache-deployer:2.18.0
+ghcr.io/kubeflow/kfp-cache-server:2.18.0
+ghcr.io/kubeflow/kfp-frontend:2.18.0
+ghcr.io/kubeflow/kfp-metadata-envoy:2.18.0
+ghcr.io/kubeflow/kfp-metadata-writer:2.18.0
+ghcr.io/kubeflow/kfp-persistence-agent:2.18.0
+ghcr.io/kubeflow/kfp-scheduled-workflow-controller:2.18.0
+ghcr.io/kubeflow/kfp-viewer-crd-controller:2.18.0
+mysql:8.4
+quay.io/argoproj/workflow-controller:v4.1.6

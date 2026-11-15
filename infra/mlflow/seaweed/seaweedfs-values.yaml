@@ -1,0 +1,27 @@
+master:
+  enabled: false
+  volumeSizeLimitMB: 256
+volume:
+  enabled: false
+filer:
+  enabled: false
+
+allInOne:
+  enabled: true
+  s3:
+    enabled: true
+    enableAuth: true
+    createBuckets:
+      - name: mlflow          # bucket for MLflow artifacts
+  data:
+    type: persistentVolumeClaim
+    size: 10Gi
+    storageClass: standard    # kind's storage class
+
+# Admin S3 identity read from the s3-credentials Secret
+s3:
+  credentials:
+    admin:
+      existingSecret: s3-credentials
+      accessKeyKey: access-key-id
+      secretKeyKey: secret-access-key

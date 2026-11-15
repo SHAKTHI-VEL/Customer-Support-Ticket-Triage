@@ -1,0 +1,14 @@
+### promote_canary.sh --yes
+Promote: @champion v3 -> v6 (v3 becomes @previous-champion)
+==> route weights: stable=0 canary=100
+==> aliases: @champion=v6, @previous-champion=v3
+==> replacing the stable pod so it loads the new @champion
+==> route weights: stable=100 canary=0
+==> promoted: stable now serves v6; canary removed
+exit=0
+
+### requests sent during the promote (http status, model_version: count)
+     14 200 v3
+     76 200 v6
+### order of versions seen:
+      4 v3       1 v6       9 v3       1 v6       1 v3      74 v6 

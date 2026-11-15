@@ -1,0 +1,5 @@
+Metadata-Version: 2.4
+Name: ticket-triage
+Version: 0.1.0
+Summary: Customer-support ticket intent classification: training, evaluation and serving
+Requires-Python: >=3.11

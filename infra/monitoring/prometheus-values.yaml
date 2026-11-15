@@ -1,0 +1,180 @@
+# Prometheus (community chart 29.47.2, Prometheus v3.16.0) - lean single-node setup, no operator.
+#   helm upgrade --install prometheus oci://ghcr.io/prometheus-community/charts/prometheus --version 29.47.2 \
+#     -n monitoring -f infra/monitoring/prometheus-values.yaml
+# Chart values: https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus
+server:
+  global:
+    scrape_interval: 15s
+    evaluation_interval: 15s
+  retention: 2d
+  retentionSize: 1GB
+  persistentVolume:
+    enabled: true
+    size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+configmapReload:
+  prometheus:
+    containerSecurityContext: {}
+    resources:
+      requests: {cpu: 5m, memory: 16Mi}
+      limits: {cpu: 50m, memory: 32Mi}
+  alertmanager:
+    resources:
+      requests: {cpu: 5m, memory: 16Mi}
+      limits: {cpu: 50m, memory: 32Mi}
+alertmanager:
+  enabled: true
+  persistence:
+    enabled: false
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {cpu: 100m, memory: 64Mi}
+  # There is no Slack/email/PagerDuty in this lab, so alerts only show in the Alertmanager UI (port-forward svc/prometheus-alertmanager 9093).
+  # To notify someone, add a receiver, e.g. slack_configs with `api_url_file: /etc/secrets/slack-url` from a Kubernetes Secret.
+  # Never put the webhook URL in git.
+  config:
+    route:
+      receiver: default
+      group_by: [alertname, service]
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 4h
+    receivers:
+      - name: default
+# Not needed for the serving API and each costs memory:
+kube-state-metrics:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+
+# The chart's built-in Kubernetes scrape jobs are switched off (they would scrape the whole cluster); only the
+# Prometheus self-scrape stays. Our own jobs are in serverFiles below.
+scrapeConfigs:
+  kubernetes-api-servers:
+    enabled: false
+  kubernetes-nodes:
+    enabled: false
+  kubernetes-nodes-cadvisor:
+    enabled: false
+  kubernetes-service-endpoints:
+    enabled: false
+  kubernetes-service-endpoints-slow:
+    enabled: false
+  prometheus-pushgateway:
+    enabled: false
+  kubernetes-services:
+    enabled: false
+  kubernetes-pods:
+    enabled: false
+  kubernetes-pods-slow:
+    enabled: false
+
+serverFiles:
+  prometheus.yml:
+    rule_files:
+      - /etc/config/recording_rules.yml
+      - /etc/config/alerting_rules.yml
+    scrape_configs:
+      # The serving API: every pod of the stable and the canary InferenceService in `serving`.
+      # (KServe's own scraping is off: serving.kserve.io/enable-prometheus-scraping=false.)
+      - job_name: ticket-api
+        metrics_path: /metrics
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: {names: [serving]}
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_serving_kserve_io_inferenceservice]
+            regex: ticket-classifier(-canary)?
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_number]
+            regex: "8080"
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_serving_kserve_io_inferenceservice]
+            target_label: service            # ticket-classifier (stable) or ticket-classifier-canary
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+
+      # CPU/memory of those pods, from the kubelet's cAdvisor endpoint, scraped directly (node address, port 10250).
+      # This needs only the `nodes/metrics` permission the chart already grants; going through the API server's
+      # nodes/proxy would need `nodes/proxy`, which exposes the kubelet's whole API. The kubelet certificate in kind
+      # is self-signed, hence insecure_skip_verify (acceptable for a local lab; use the node CA in a real cluster).
+      # Only the few series the dashboard uses are kept.
+      - job_name: cadvisor
+        scheme: https
+        metrics_path: /metrics/cadvisor
+        tls_config: {insecure_skip_verify: true}
+        authorization: {credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token}
+        kubernetes_sd_configs:
+          - role: node
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: container_(cpu_usage_seconds_total|memory_working_set_bytes|cpu_cfs_periods_total|cpu_cfs_throttled_periods_total|spec_memory_limit_bytes)
+            action: keep
+          - source_labels: [namespace, container]
+            regex: serving;kserve-container
+            action: keep
+
+  alerting_rules.yml:
+    groups:
+      - name: ticket-api
+        rules:
+          - alert: TicketApiDown
+            expr: up{job="ticket-api"} == 0
+            for: 1m
+            labels: {severity: critical}
+            annotations:
+              summary: "{{ $labels.service }} pod {{ $labels.pod }} cannot be scraped"
+              description: "Prometheus has not been able to scrape /metrics for 1 minute: the pod is down, restarting or not ready."
+
+          - alert: TicketApiNoHealthyTarget
+            expr: absent(up{job="ticket-api"} == 1)
+            for: 2m
+            labels: {severity: critical}
+            annotations:
+              summary: "No ticket-api pod is being scraped"
+              description: "The serving API has no reachable pod at all (scaled to zero, crash loop or discovery broken)."
+
+          - alert: TicketApiModelNotLoaded
+            expr: up{job="ticket-api"} == 1 unless on (pod) ticket_api_model_version_info
+            for: 3m
+            labels: {severity: critical}
+            annotations:
+              summary: "{{ $labels.pod }} is up but has no model loaded"
+              description: "The pod answers /metrics but reports no model version. It returns 503 on /v1/predict. Check MLflow reachability and the MODEL_URI."
+
+          - alert: TicketApiHighErrorRate
+            expr: |
+              sum by (service) (rate(ticket_api_requests_total{job="ticket-api",path="/v1/predict",status=~"5.."}[5m]))
+                / sum by (service) (rate(ticket_api_requests_total{job="ticket-api",path="/v1/predict"}[5m])) > 0.05
+              and sum by (service) (rate(ticket_api_requests_total{job="ticket-api",path="/v1/predict"}[5m])) > 0.05
+            for: 5m
+            labels: {severity: critical}
+            annotations:
+              summary: "{{ $labels.service }}: more than 5% of predict requests fail"
+              description: "5xx ratio over 5 minutes, with at least 3 requests per minute so a single failure does not page anyone."
+
+          - alert: TicketApiSlowPredictions
+            expr: |
+              sum by (service) (rate(ticket_api_request_duration_seconds_sum{job="ticket-api",path="/v1/predict"}[5m]))
+                / sum by (service) (rate(ticket_api_prediction_confidence_count{job="ticket-api"}[5m])) > 0.05
+              and sum by (service) (rate(ticket_api_prediction_confidence_count{job="ticket-api"}[5m])) > 0.05
+            for: 10m
+            labels: {severity: warning}
+            annotations:
+              summary: "{{ $labels.service }}: mean server time per message above 50 ms"
+              description: "Normal is about 14 ms per message (measured under test traffic). 50 ms is the single-message p95 limit the model promotion gate uses (src/steps/promote.py). Whole-request latency is not comparable: it grows with the number of messages in a request."
+
+          - alert: TicketApiHumanReviewSpike
+            expr: |
+              sum by (service) (rate(ticket_api_human_review_total{job="ticket-api"}[10m]))
+                / sum by (service) (rate(ticket_api_predictions_total{job="ticket-api"}[10m])) > 0.25
+              and sum by (service) (rate(ticket_api_predictions_total{job="ticket-api"}[10m])) > 0.05
+            for: 10m
+            labels: {severity: warning}
+            annotations:
+              summary: "{{ $labels.service }}: over 25% of predictions need human review"
+              description: "Normal is about 10% (measured on the test set: 67 of 640 below the 0.5 confidence threshold). A jump means different inputs (new topics, gibberish, another language) or a worse model."

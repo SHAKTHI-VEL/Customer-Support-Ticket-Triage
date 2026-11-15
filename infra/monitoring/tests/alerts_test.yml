@@ -1,0 +1,152 @@
+# Unit tests for the alert rules in infra/monitoring/prometheus-values.yaml (serverFiles.alerting_rules.yml).
+# Run with infra/monitoring/tests/run.sh. Each alert gets a case that must fire and a control that must stay quiet.
+rule_files:
+  - rules.yml
+evaluation_interval: 1m
+
+tests:
+  # ---- TicketApiDown: pod stops being scrapable at t=10m ----
+  - interval: 1m
+    input_series:
+      - series: 'up{job="ticket-api",service="ticket-classifier",pod="p1"}'
+        values: '1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - {eval_time: 9m, alertname: TicketApiDown, exp_alerts: []}
+      - eval_time: 12m
+        alertname: TicketApiDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: ticket-api, service: ticket-classifier, pod: p1}
+            exp_annotations:
+              summary: "ticket-classifier pod p1 cannot be scraped"
+              description: "Prometheus has not been able to scrape /metrics for 1 minute: the pod is down, restarting or not ready."
+
+  # ---- TicketApiNoHealthyTarget: no target is up ----
+  - interval: 1m
+    input_series:
+      - series: 'up{job="ticket-api",service="ticket-classifier",pod="p1"}'
+        values: '0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: TicketApiNoHealthyTarget
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "No ticket-api pod is being scraped"
+              description: "The serving API has no reachable pod at all (scaled to zero, crash loop or discovery broken)."
+  - interval: 1m
+    input_series:
+      - series: 'up{job="ticket-api",service="ticket-classifier",pod="p1"}'
+        values: '1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - {eval_time: 8m, alertname: TicketApiNoHealthyTarget, exp_alerts: []}
+
+  # ---- TicketApiModelNotLoaded: scrapable but no model_version_info ----
+  - interval: 1m
+    input_series:
+      - series: 'up{job="ticket-api",service="ticket-classifier",pod="p1"}'
+        values: '1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: TicketApiModelNotLoaded
+        exp_alerts:
+          - exp_labels: {severity: critical, job: ticket-api, service: ticket-classifier, pod: p1}
+            exp_annotations:
+              summary: "p1 is up but has no model loaded"
+              description: "The pod answers /metrics but reports no model version. It returns 503 on /v1/predict. Check MLflow reachability and the MODEL_URI."
+  - interval: 1m
+    input_series:
+      - series: 'up{job="ticket-api",service="ticket-classifier",pod="p1"}'
+        values: '1 1 1 1 1 1 1 1 1 1'
+      - series: 'ticket_api_model_version_info{job="ticket-api",service="ticket-classifier",pod="p1",version="3"}'
+        values: '1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - {eval_time: 8m, alertname: TicketApiModelNotLoaded, exp_alerts: []}
+
+  # ---- TicketApiHighErrorRate: 10% failures at ~10 requests/minute vs. none ----
+  - interval: 1m
+    input_series:
+      - series: 'ticket_api_requests_total{job="ticket-api",service="ticket-classifier",path="/v1/predict",status="200"}'
+        values: '0+9x30'
+      - series: 'ticket_api_requests_total{job="ticket-api",service="ticket-classifier",path="/v1/predict",status="500"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - {eval_time: 4m, alertname: TicketApiHighErrorRate, exp_alerts: []}      # not for long enough yet
+      - eval_time: 20m
+        alertname: TicketApiHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical, service: ticket-classifier}
+            exp_annotations:
+              summary: "ticket-classifier: more than 5% of predict requests fail"
+              description: "5xx ratio over 5 minutes, with at least 3 requests per minute so a single failure does not page anyone."
+  - interval: 1m
+    input_series:
+      - series: 'ticket_api_requests_total{job="ticket-api",service="ticket-classifier",path="/v1/predict",status="200"}'
+        values: '0+10x30'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: TicketApiHighErrorRate, exp_alerts: []}
+  - interval: 1m        # one failure on an almost idle service must not alert (traffic guard)
+    input_series:
+      - series: 'ticket_api_requests_total{job="ticket-api",service="ticket-classifier",path="/v1/predict",status="500"}'
+        values: '0+1x30'
+      - series: 'ticket_api_requests_total{job="ticket-api",service="ticket-classifier",path="/v1/predict",status="200"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: TicketApiHighErrorRate, exp_alerts: []}
+
+  # ---- TicketApiSlowPredictions: 100 ms per message (alert) vs. 20 ms (normal), 1 message per second ----
+  - interval: 1m
+    input_series:
+      - series: 'ticket_api_request_duration_seconds_sum{job="ticket-api",service="ticket-classifier",path="/v1/predict"}'
+        values: '0+6x40'
+      - series: 'ticket_api_prediction_confidence_count{job="ticket-api",service="ticket-classifier",model_version="3"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - {eval_time: 8m, alertname: TicketApiSlowPredictions, exp_alerts: []}     # for: 10m not reached
+      - eval_time: 25m
+        alertname: TicketApiSlowPredictions
+        exp_alerts:
+          - exp_labels: {severity: warning, service: ticket-classifier}
+            exp_annotations:
+              summary: "ticket-classifier: mean server time per message above 50 ms"
+              description: "Normal is about 14 ms per message (measured under test traffic). 50 ms is the single-message p95 limit the model promotion gate uses (src/steps/promote.py). Whole-request latency is not comparable: it grows with the number of messages in a request."
+  - interval: 1m
+    input_series:
+      - series: 'ticket_api_request_duration_seconds_sum{job="ticket-api",service="ticket-classifier",path="/v1/predict"}'
+        values: '0+1.2x40'
+      - series: 'ticket_api_prediction_confidence_count{job="ticket-api",service="ticket-classifier",model_version="3"}'
+        values: '0+60x40'
+    alert_rule_test:
+      - {eval_time: 25m, alertname: TicketApiSlowPredictions, exp_alerts: []}
+  - interval: 1m        # slow but almost no traffic: guard keeps it quiet
+    input_series:
+      - series: 'ticket_api_request_duration_seconds_sum{job="ticket-api",service="ticket-classifier",path="/v1/predict"}'
+        values: '0+6x40'
+      - series: 'ticket_api_prediction_confidence_count{job="ticket-api",service="ticket-classifier",model_version="3"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - {eval_time: 25m, alertname: TicketApiSlowPredictions, exp_alerts: []}
+
+  # ---- TicketApiHumanReviewSpike: 40% flagged (alert) vs. 10% (normal) ----
+  - interval: 1m
+    input_series:
+      - series: 'ticket_api_predictions_total{job="ticket-api",service="ticket-classifier",intent="x",model_version="3"}'
+        values: '0+100x40'
+      - series: 'ticket_api_human_review_total{job="ticket-api",service="ticket-classifier",model_version="3"}'
+        values: '0+40x40'
+    alert_rule_test:
+      - {eval_time: 8m, alertname: TicketApiHumanReviewSpike, exp_alerts: []}   # for: 10m not reached
+      - eval_time: 25m
+        alertname: TicketApiHumanReviewSpike
+        exp_alerts:
+          - exp_labels: {severity: warning, service: ticket-classifier}
+            exp_annotations:
+              summary: "ticket-classifier: over 25% of predictions need human review"
+              description: "Normal is about 10% (measured on the test set: 67 of 640 below the 0.5 confidence threshold). A jump means different inputs (new topics, gibberish, another language) or a worse model."
+  - interval: 1m
+    input_series:
+      - series: 'ticket_api_predictions_total{job="ticket-api",service="ticket-classifier",intent="x",model_version="3"}'
+        values: '0+100x40'
+      - series: 'ticket_api_human_review_total{job="ticket-api",service="ticket-classifier",model_version="3"}'
+        values: '0+10x40'
+    alert_rule_test:
+      - {eval_time: 25m, alertname: TicketApiHumanReviewSpike, exp_alerts: []}

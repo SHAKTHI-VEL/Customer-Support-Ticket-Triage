@@ -1,0 +1,12 @@
+# Serving image deps. No torch: the INT8 ONNX model only needs a tokenizer + onnxruntime.
+# mlflow/onnxruntime/transformers match the model's logged requirements.txt (mlflow 3.18.0, onnxruntime 1.32.0,
+# transformers 5.23.0). mlflow-skinny is the same MLflow release without the server/UI/ML-library extras;
+# it is enough to resolve aliases and load a pyfunc model over the tracking server's artifact proxy.
+mlflow-skinny==3.18.0
+onnxruntime==1.32.0
+transformers==5.23.0
+pandas==3.1.1
+numpy==2.5.4
+fastapi==0.162.7
+uvicorn==0.54.0
+prometheus-client==0.26.0

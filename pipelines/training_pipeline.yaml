@@ -1,0 +1,388 @@
+# PIPELINE DEFINITION
+# Name: ticket-triage-training
+# Description: Train TF-IDF and MiniLM, quantize MiniLM to ONNX INT8, and promote it if it passes the quality gates
+# Inputs:
+#    batch_size: int [Default: 32.0]
+#    epochs: int [Default: 6.0]
+#    lr: float [Default: 0.0001]
+#    max_p95_ms: float [Default: 50.0]
+#    max_train_samples: int [Default: 0.0]
+#    min_gain_over_baseline: float [Default: 0.01]
+#    seed: int [Default: 42.0]
+components:
+  comp-optimize-onnx:
+    executorLabel: exec-optimize-onnx
+    inputDefinitions:
+      artifacts:
+        data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        source:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+  comp-prepare-data:
+    executorLabel: exec-prepare-data
+    inputDefinitions:
+      parameters:
+        seed:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+  comp-promote:
+    executorLabel: exec-promote
+    inputDefinitions:
+      artifacts:
+        baseline:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+        candidate:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+      parameters:
+        max_p95_ms:
+          parameterType: NUMBER_DOUBLE
+        min_gain_over_baseline:
+          parameterType: NUMBER_DOUBLE
+        pipeline_run_id:
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+  comp-train-baseline:
+    executorLabel: exec-train-baseline
+    inputDefinitions:
+      artifacts:
+        data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+  comp-train-minilm:
+    executorLabel: exec-train-minilm
+    inputDefinitions:
+      artifacts:
+        data:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        batch_size:
+          parameterType: NUMBER_INTEGER
+        epochs:
+          parameterType: NUMBER_INTEGER
+        lr:
+          parameterType: NUMBER_DOUBLE
+        max_train_samples:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        result:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-optimize-onnx:
+      container:
+        args:
+        - --data-dir
+        - '{{$.inputs.artifacts[''data''].path}}'
+        - --source
+        - '{{$.inputs.artifacts[''source''].path}}'
+        - --output
+        - '{{$.outputs.artifacts[''result''].path}}'
+        - --work-dir
+        - /tmp/onnx
+        - --serving-code
+        - /app/src/serving/onnx_classifier.py
+        command:
+        - python
+        - /app/src/steps/optimize_onnx.py
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow-mlflow.mlflow.svc.cluster.local:5000
+        - name: HF_HOME
+          value: /tmp/hf-cache
+        image: ticket-triage-train:0.1.2
+        resources:
+          cpuLimit: 4.0
+          cpuRequest: 2.0
+          memoryLimit: 8.0
+          memoryRequest: 3.0
+          resourceCpuLimit: '4'
+          resourceCpuRequest: '2'
+          resourceMemoryLimit: 8G
+          resourceMemoryRequest: 3G
+    exec-prepare-data:
+      container:
+        args:
+        - --output-dir
+        - '{{$.outputs.artifacts[''data''].path}}'
+        - --output
+        - '{{$.outputs.artifacts[''result''].path}}'
+        - --seed
+        - '{{$.inputs.parameters[''seed'']}}'
+        command:
+        - python
+        - /app/src/steps/prepare_data.py
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow-mlflow.mlflow.svc.cluster.local:5000
+        - name: HF_HOME
+          value: /tmp/hf-cache
+        image: ticket-triage-train:0.1.2
+        resources:
+          cpuRequest: 0.5
+          memoryLimit: 4.0
+          memoryRequest: 1.0
+          resourceCpuRequest: 500m
+          resourceMemoryLimit: 4G
+          resourceMemoryRequest: 1G
+    exec-promote:
+      container:
+        args:
+        - --candidate
+        - '{{$.inputs.artifacts[''candidate''].path}}'
+        - --baseline
+        - '{{$.inputs.artifacts[''baseline''].path}}'
+        - --output
+        - '{{$.outputs.artifacts[''result''].path}}'
+        - --pipeline-run-id
+        - '{{$.inputs.parameters[''pipeline_run_id'']}}'
+        - --min-gain-over-baseline
+        - '{{$.inputs.parameters[''min_gain_over_baseline'']}}'
+        - --max-p95-ms
+        - '{{$.inputs.parameters[''max_p95_ms'']}}'
+        command:
+        - python
+        - /app/src/steps/promote.py
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow-mlflow.mlflow.svc.cluster.local:5000
+        - name: HF_HOME
+          value: /tmp/hf-cache
+        image: ticket-triage-train:0.1.2
+        resources:
+          cpuRequest: 0.5
+          memoryLimit: 4.0
+          memoryRequest: 1.0
+          resourceCpuRequest: 500m
+          resourceMemoryLimit: 4G
+          resourceMemoryRequest: 1G
+    exec-train-baseline:
+      container:
+        args:
+        - --data-dir
+        - '{{$.inputs.artifacts[''data''].path}}'
+        - --output
+        - '{{$.outputs.artifacts[''result''].path}}'
+        command:
+        - python
+        - /app/src/steps/train_baseline.py
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow-mlflow.mlflow.svc.cluster.local:5000
+        - name: HF_HOME
+          value: /tmp/hf-cache
+        image: ticket-triage-train:0.1.2
+        resources:
+          cpuRequest: 0.5
+          memoryLimit: 4.0
+          memoryRequest: 1.0
+          resourceCpuRequest: 500m
+          resourceMemoryLimit: 4G
+          resourceMemoryRequest: 1G
+    exec-train-minilm:
+      container:
+        args:
+        - --data-dir
+        - '{{$.inputs.artifacts[''data''].path}}'
+        - --output
+        - '{{$.outputs.artifacts[''result''].path}}'
+        - --epochs
+        - '{{$.inputs.parameters[''epochs'']}}'
+        - --lr
+        - '{{$.inputs.parameters[''lr'']}}'
+        - --batch-size
+        - '{{$.inputs.parameters[''batch_size'']}}'
+        - --max-train-samples
+        - '{{$.inputs.parameters[''max_train_samples'']}}'
+        - --work-dir
+        - /tmp/checkpoints
+        command:
+        - python
+        - /app/src/steps/train_minilm.py
+        env:
+        - name: MLFLOW_TRACKING_URI
+          value: http://mlflow-mlflow.mlflow.svc.cluster.local:5000
+        - name: HF_HOME
+          value: /tmp/hf-cache
+        image: ticket-triage-train:0.1.2
+        resources:
+          cpuLimit: 4.0
+          cpuRequest: 2.0
+          memoryLimit: 8.0
+          memoryRequest: 3.0
+          resourceCpuLimit: '4'
+          resourceCpuRequest: '2'
+          resourceMemoryLimit: 8G
+          resourceMemoryRequest: 3G
+pipelineInfo:
+  description: Train TF-IDF and MiniLM, quantize MiniLM to ONNX INT8, and promote
+    it if it passes the quality gates
+  name: ticket-triage-training
+root:
+  dag:
+    tasks:
+      optimize-onnx:
+        cachingOptions: {}
+        componentRef:
+          name: comp-optimize-onnx
+        dependentTasks:
+        - prepare-data
+        - train-minilm
+        inputs:
+          artifacts:
+            data:
+              taskOutputArtifact:
+                outputArtifactKey: data
+                producerTask: prepare-data
+            source:
+              taskOutputArtifact:
+                outputArtifactKey: result
+                producerTask: train-minilm
+        taskInfo:
+          name: 3. ONNX INT8 + package
+      prepare-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-prepare-data
+        inputs:
+          parameters:
+            seed:
+              componentInputParameter: seed
+        taskInfo:
+          name: 1. prepare data
+      promote:
+        cachingOptions: {}
+        componentRef:
+          name: comp-promote
+        dependentTasks:
+        - optimize-onnx
+        - train-baseline
+        inputs:
+          artifacts:
+            baseline:
+              taskOutputArtifact:
+                outputArtifactKey: result
+                producerTask: train-baseline
+            candidate:
+              taskOutputArtifact:
+                outputArtifactKey: result
+                producerTask: optimize-onnx
+          parameters:
+            max_p95_ms:
+              componentInputParameter: max_p95_ms
+            min_gain_over_baseline:
+              componentInputParameter: min_gain_over_baseline
+            pipeline_run_id:
+              runtimeValue:
+                constant: '{{$.pipeline_job_uuid}}'
+        taskInfo:
+          name: 4. quality gates + promote
+      train-baseline:
+        cachingOptions: {}
+        componentRef:
+          name: comp-train-baseline
+        dependentTasks:
+        - prepare-data
+        inputs:
+          artifacts:
+            data:
+              taskOutputArtifact:
+                outputArtifactKey: data
+                producerTask: prepare-data
+        taskInfo:
+          name: 2a. train TF-IDF baseline
+      train-minilm:
+        cachingOptions: {}
+        componentRef:
+          name: comp-train-minilm
+        dependentTasks:
+        - prepare-data
+        inputs:
+          artifacts:
+            data:
+              taskOutputArtifact:
+                outputArtifactKey: data
+                producerTask: prepare-data
+          parameters:
+            batch_size:
+              componentInputParameter: batch_size
+            epochs:
+              componentInputParameter: epochs
+            lr:
+              componentInputParameter: lr
+            max_train_samples:
+              componentInputParameter: max_train_samples
+        taskInfo:
+          name: 2b. fine-tune MiniLM
+  inputDefinitions:
+    parameters:
+      batch_size:
+        defaultValue: 32.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      epochs:
+        defaultValue: 6.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      lr:
+        defaultValue: 0.0001
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      max_p95_ms:
+        defaultValue: 50.0
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      max_train_samples:
+        defaultValue: 0.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      min_gain_over_baseline:
+        defaultValue: 0.01
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      seed:
+        defaultValue: 42.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.0
