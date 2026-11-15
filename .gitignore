@@ -16,3 +16,6 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .ipynb_checkpoints/
+
+# Training checkpoints (large; optimizer.pt exceeds GitHub 100 MB limit)
+models/checkpoints/
