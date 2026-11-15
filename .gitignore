@@ -1,2 +1,18 @@
-.venv-kfp/
+# Virtual environments (root and nested, e.g. notebooks/.venv)
+.venv/
+.venv-*/
+venv/
+env/
+ENV/
+
+# Build artifacts
 wheelhouse/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
